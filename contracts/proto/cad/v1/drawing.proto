@@ -1,0 +1,48 @@
+// DrawingService — stateless CAD generation. Given a finalized IR, produces
+// DXF (2D), STEP (3D interop), and glTF (3D viewer) artifacts from a single
+// OCCT shape.
+syntax = "proto3";
+
+package cad.v1;
+
+import "cad/v1/ir.proto";
+
+// DrawingService runs in services/drawing and is called by the Kotlin backend.
+// It may also be called by services/agent via CompileCustomPart when the
+// agent's compile_custom_part tool needs a sandboxed build123d execution.
+service DrawingService {
+  // GenerateArtifacts consumes a finalized IR and returns DXF + STEP + glTF
+  // bytes plus an SVG preview derived from the DXF.
+  rpc GenerateArtifacts(GenerateArtifactsRequest) returns (GenerateArtifactsResponse);
+
+  // CompileCustomPart runs a short Python snippet in the sandboxed executor,
+  // registers the resulting OCCT shape in the drawing service's shape cache,
+  // and returns a handle the IR can reference from a CustomPart node.
+  rpc CompileCustomPart(CompileCustomPartRequest) returns (CompileCustomPartResponse);
+}
+
+message GenerateArtifactsRequest {
+  string session_id = 1;
+  IR ir = 2;
+}
+
+message GenerateArtifactsResponse {
+  bytes dxf = 1;
+  bytes step = 2;
+  bytes gltf = 3;
+  bytes svg_preview = 4;
+}
+
+message CompileCustomPartRequest {
+  string session_id = 1;
+  string name = 2;
+  string python_code = 3;           // build123d/ezdxf snippet; sandboxed
+}
+
+message CompileCustomPartResponse {
+  bool ok = 1;
+  string shape_handle = 2;          // populated when ok == true
+  string error = 3;                 // populated when ok == false
+  int64 duration_ms = 4;
+  int64 peak_memory_bytes = 5;
+}

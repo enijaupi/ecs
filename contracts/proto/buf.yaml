@@ -1,0 +1,9 @@
+version: v1
+name: buf.build/ecs/cad
+deps: []
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    - FILE

@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: ecs-backend
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when-authorized
+
+ecs:
+  agent:
+    grpc-url: ${AGENT_SERVICE_URL:localhost:50051}
+  drawing:
+    grpc-url: ${DRAWING_SERVICE_URL:localhost:50052}
+  sessions:
+    dir: ${SESSIONS_DIR:./data/sessions}
+
+logging:
+  level:
+    root: INFO
+    com.ecs.backend: DEBUG

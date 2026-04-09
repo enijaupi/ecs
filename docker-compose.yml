@@ -1,0 +1,70 @@
+# ECS — HVAC CAD Agent local dev stack
+#
+# STATUS: scaffold. The referenced Dockerfiles don't exist yet — they will
+# be added as each service is implemented. Until then, `just dev` will fail
+# on the missing build contexts; that's expected.
+#
+# Service ports:
+#   frontend  → 5173  (Vite dev server)
+#   backend   → 8080  (Spring Boot HTTP + Connect)
+#   agent     → 50051 (gRPC)
+#   drawing   → 50052 (gRPC)
+
+services:
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile.dev
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./apps/frontend/src:/app/src
+      - ./apps/frontend/public:/app/public
+    environment:
+      VITE_BACKEND_URL: http://localhost:8080
+    depends_on:
+      - backend
+
+  backend:
+    build:
+      # Build context is the repo root so the Dockerfile can see gen/kotlin.
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      AGENT_SERVICE_URL: agent:50051
+      DRAWING_SERVICE_URL: drawing:50052
+      SESSIONS_DIR: /data/sessions
+    volumes:
+      - ./data/sessions:/data/sessions
+    depends_on:
+      - agent
+      - drawing
+
+  agent:
+    build:
+      context: ./services/agent
+      dockerfile: Dockerfile
+    ports:
+      - "50051:50051"
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY in .env}
+      ANTHROPIC_MODEL: claude-opus-4-6
+      DRAWING_SERVICE_URL: drawing:50052
+    depends_on:
+      - drawing
+
+  drawing:
+    build:
+      context: ./services/drawing
+      dockerfile: Dockerfile
+    ports:
+      - "50052:50052"
+    # Drawing is the heaviest image (OCCT/build123d) — pin a named volume for
+    # the shape cache so warm restarts are fast.
+    volumes:
+      - drawing-cache:/var/cache/drawing
+
+volumes:
+  drawing-cache:

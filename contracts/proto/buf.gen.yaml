@@ -1,0 +1,27 @@
+version: v1
+managed:
+  enabled: true
+plugins:
+  # TypeScript (for the frontend) — output lands at repo-root gen/ts
+  - plugin: buf.build/bufbuild/es
+    out: ../../gen/ts
+    opt:
+      - target=ts
+  - plugin: buf.build/connectrpc/es
+    out: ../../gen/ts
+    opt:
+      - target=ts
+
+  # Python (for agent + drawing services)
+  - plugin: buf.build/protocolbuffers/python
+    out: ../../gen/python
+  - plugin: buf.build/grpc/python
+    out: ../../gen/python
+
+  # Java + Kotlin (for the Spring Boot backend)
+  - plugin: buf.build/protocolbuffers/java
+    out: ../../gen/kotlin
+  - plugin: buf.build/grpc/java
+    out: ../../gen/kotlin
+  - plugin: buf.build/grpc/kotlin
+    out: ../../gen/kotlin

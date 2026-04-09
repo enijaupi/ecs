@@ -1,0 +1,203 @@
+// IR — the HVAC intermediate representation that flows through every service.
+// This file is the single source of truth for IR types; do not hand-write
+// Kotlin, Python, or TypeScript equivalents anywhere in the repo.
+syntax = "proto3";
+
+package cad.v1;
+
+// Medium is the airflow medium a connection carries.
+enum Medium {
+  MEDIUM_UNSPECIFIED = 0;
+  MEDIUM_SUPPLY = 1;
+  MEDIUM_RETURN = 2;
+  MEDIUM_EXHAUST = 3;
+  MEDIUM_OUTSIDE_AIR = 4;
+}
+
+// DuctShape is the cross-sectional shape of a duct segment.
+enum DuctShape {
+  DUCT_SHAPE_UNSPECIFIED = 0;
+  DUCT_SHAPE_ROUND = 1;
+  DUCT_SHAPE_RECTANGULAR = 2;
+}
+
+// Point3 is a 3D point in millimeters (the IR's canonical length unit).
+message Point3 {
+  double x_mm = 1;
+  double y_mm = 2;
+  double z_mm = 3;
+}
+
+// Port is a named attachment point on a Component. Each component kind
+// defines a fixed set of ports (e.g. AHU has "supply_out" and "return_in").
+message Port {
+  string name = 1;
+  Medium medium = 2;
+}
+
+// SymbolHints guide 2D schematic placement. Optional — the generator falls
+// back to deterministic layout when absent.
+message SymbolHints {
+  double x = 1;           // schematic X in drawing units
+  double y = 2;           // schematic Y in drawing units
+  double rotation_deg = 3;
+}
+
+// GeomHints guide 3D geometry placement. Optional — the grid router fills
+// in defaults when absent.
+message GeomHints {
+  Point3 anchor = 1;
+  double rotation_deg = 2;
+}
+
+// DuctSpec describes the physical duct that realizes a Connection.
+message DuctSpec {
+  DuctShape shape = 1;
+  double width_mm = 2;    // round: diameter; rectangular: width
+  double height_mm = 3;   // rectangular only; 0 for round
+  double length_mm = 4;
+}
+
+// ---------------------------------------------------------------------------
+// Per-kind component specs
+//
+// Each HVAC component kind has its own message so every field is typed.
+// MVP-sized — start with the minimum that identifies a piece of equipment
+// and drives the generators. Extend in place; never reach for Struct.
+// ---------------------------------------------------------------------------
+
+// AhuSpec — Air Handling Unit.
+message AhuSpec {
+  double supply_cfm = 1;
+  double return_cfm = 2;
+  double static_pressure_in_wg = 3;
+  string model = 4;
+}
+
+// FanSpec — standalone fan (supply/return/exhaust).
+message FanSpec {
+  double cfm = 1;
+  double static_pressure_in_wg = 2;
+  string model = 3;
+}
+
+// CoilSpec — cooling or heating coil. Kind is implied by the Component's
+// oneof variant (cooling_coil vs heating_coil).
+message CoilSpec {
+  double capacity_btu_per_hour = 1;
+  double face_area_sq_ft = 2;
+  string model = 3;
+}
+
+// VavSpec — Variable Air Volume box.
+message VavSpec {
+  double min_cfm = 1;
+  double max_cfm = 2;
+  bool has_reheat = 3;
+  string model = 4;
+}
+
+// DamperSpec — isolation or control damper.
+message DamperSpec {
+  double width_mm = 1;
+  double height_mm = 2;
+  bool motorized = 3;
+}
+
+// FilterSpec — inline filter.
+message FilterSpec {
+  string merv_rating = 1;  // e.g. "MERV 13"
+  double width_mm = 2;
+  double height_mm = 3;
+  double depth_mm = 4;
+}
+
+// DiffuserSpec — supply air diffuser.
+message DiffuserSpec {
+  double cfm = 1;
+  double neck_size_mm = 2;
+  string pattern = 3;      // e.g. "4-way", "linear"
+}
+
+// ReturnGrilleSpec — return air grille.
+message ReturnGrilleSpec {
+  double cfm = 1;
+  double width_mm = 2;
+  double height_mm = 3;
+}
+
+// ThermostatSpec — room-level control point.
+message ThermostatSpec {
+  bool has_humidity_sensor = 1;
+  string zone_label = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Component
+// ---------------------------------------------------------------------------
+
+// Component is a node in the IR graph — a single piece of HVAC equipment.
+// The kind oneof both identifies the component type and carries its typed
+// spec; there is no separate ComponentType enum.
+message Component {
+  string id = 1;                    // stable unique id; the 2D↔3D bridge
+  repeated Port ports = 2;
+  SymbolHints symbol_hints = 3;
+  GeomHints geom_hints = 4;
+
+  oneof kind {
+    AhuSpec ahu = 10;
+    FanSpec fan = 11;
+    CoilSpec cooling_coil = 12;
+    CoilSpec heating_coil = 13;
+    VavSpec vav = 14;
+    DamperSpec damper = 15;
+    FilterSpec filter = 16;
+    DiffuserSpec diffuser = 17;
+    ReturnGrilleSpec return_grille = 18;
+    ThermostatSpec thermostat = 19;
+  }
+}
+
+// Connection is a directed edge between two component ports, realized as a
+// duct in 3D and a schematic line in 2D.
+message Connection {
+  string id = 1;
+  string from_component_id = 2;
+  string from_port_name = 3;
+  string to_component_id = 4;
+  string to_port_name = 5;
+  Medium medium = 6;
+  DuctSpec duct = 7;
+  repeated Point3 waypoints = 8;    // optional routing hints
+}
+
+// CustomPart is an escape-hatch node whose geometry was built by a
+// Claude-authored Python snippet via compile_custom_part. The drawing
+// service caches the resulting OCCT shape and references it by shape_handle.
+message CustomPart {
+  string id = 1;
+  string name = 2;
+  string shape_handle = 3;          // opaque handle into drawing's shape cache
+  repeated Port ports = 4;
+  GeomHints geom_hints = 5;
+  SymbolHints symbol_hints = 6;
+}
+
+// Meta carries document-level metadata that isn't part of the graph itself.
+message Meta {
+  string units = 1;                 // informational; IR is mm internally
+  repeated string system_tags = 2;  // e.g. ["supply-air", "floor-3"]
+  string notes = 3;
+}
+
+// IR is the root envelope passed between services. Self-contained: a single
+// IR message is enough to generate all artifacts.
+message IR {
+  string session_id = 1;
+  int64 revision = 2;               // monotonically increasing per edit
+  repeated Component components = 3;
+  repeated Connection connections = 4;
+  repeated CustomPart custom_parts = 5;
+  Meta meta = 6;
+}

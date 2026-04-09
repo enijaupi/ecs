@@ -1,0 +1,70 @@
+// AgentService — the Claude tool-use loop. Given a user message and a current
+// IR, it extends the conversation, dispatches Claude's tool calls, validates
+// them, and returns the mutated IR.
+syntax = "proto3";
+
+package cad.v1;
+
+import "cad/v1/ir.proto";
+
+// AgentService runs in services/agent and is called by the Kotlin backend.
+service AgentService {
+  // StartSession creates a fresh IR envelope for a new conversation.
+  rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
+
+  // SendMessage runs one turn of the Claude tool-use loop: appends the user
+  // message, lets the model call IR tools and (optionally) the custom-part
+  // escape hatch, and returns the updated IR plus the assistant's reply.
+  rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
+
+  // Finalize validates the IR graph end-to-end and marks the session ready
+  // for artifact generation. No LLM calls — pure validation.
+  rpc Finalize(FinalizeRequest) returns (FinalizeResponse);
+}
+
+message StartSessionRequest {
+  string session_id = 1;
+}
+
+message StartSessionResponse {
+  IR ir = 1;
+}
+
+message SendMessageRequest {
+  string session_id = 1;
+  IR ir = 2;                      // current IR; agent treats as read-only input
+  string user_message = 3;
+}
+
+message SendMessageResponse {
+  IR ir = 1;                      // mutated IR after this turn
+  string assistant_message = 2;   // user-facing assistant reply
+  repeated ToolCallTrace tool_calls = 3;
+}
+
+// ToolCallTrace is the structured log of a single tool invocation from Claude,
+// surfaced so the backend (and UI) can show what the agent did.
+message ToolCallTrace {
+  string tool_name = 1;
+  string target_component_id = 2;   // empty for tools that don't target a component
+  bool ok = 3;
+  string error = 4;                 // populated when ok == false
+}
+
+message FinalizeRequest {
+  string session_id = 1;
+  IR ir = 2;
+}
+
+message FinalizeResponse {
+  IR ir = 1;
+  repeated ValidationIssue issues = 2;  // non-fatal warnings; empty on clean finalize
+}
+
+// ValidationIssue describes a problem found by graph validation.
+message ValidationIssue {
+  string code = 1;                  // stable, machine-readable
+  string message = 2;               // human-readable
+  string component_id = 3;          // optional
+  string connection_id = 4;         // optional
+}
